@@ -1,359 +1,159 @@
-
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Bloom — I love you</title>
-<style>
-* { box-sizing: border-box; }
-html, body {
-  margin: 0;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  background: #000;
-  touch-action: none;
-}
-canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-</style>
-</head>
-<body>
-<canvas id="c"></canvas>
-
-<script>
-const TEXT = "I love you ";
-const BLOOM_TIME = 10;
-const SPEED = 0.16;
-
-// Букет: координаты x, y, z и размер
-const FLOWERS = [
-  [-0.65,-0.15,-0.1,0.75],
-  [-0.32,-0.48, 0.1,0.82],
-  [ 0.05,-0.65, 0.0,0.90],
-  [ 0.42,-0.42, 0.1,0.80],
-  [ 0.70,-0.12,-0.1,0.72],
-  [-0.80, 0.28, 0.0,0.66],
-  [-0.42, 0.12, 0.3,0.83],
-  [ 0.00, 0.05, 0.4,1.00],
-  [ 0.40, 0.12, 0.3,0.85],
-  [ 0.78, 0.35, 0.0,0.68],
-  [-0.55, 0.65,-0.1,0.62],
-  [ 0.10, 0.60, 0.0,0.70],
-  [ 0.55, 0.65,-0.1,0.65]
-];
-
-// Структура лепестков
-const ROWS = [
-  [5,0.28,0.12,0.65],
-  [7,0.43,0.32,0.80],
-  [8,0.59,0.65,0.90],
-  [9,0.75,1.00,1.00],
-  [10,0.87,1.35,1.05]
-];
-
-const canvas = document.getElementById("c");
+<!DOCTYPE html>  <html lang="ru">  
+<head>  
+<meta charset="UTF-8">  
+<meta name="viewport" content="width=device-width, initial-scale=1">  
+<title>Bloom</title>  
+<style>  
+  html, body { margin:0; height:100%; background:#000; overflow:hidden; touch-action:none; }  
+  canvas { display:block; width:100%; height:100%; }  
+</style>  
+</head>  
+<body>  
+<canvas id="c"></canvas>  
+<script>  
+// Настройки  
+const TEXT = "I love you ";  
+const BLOOM_TIME = 8;     // секунд на раскрытие  
+const SPEED = 0.25;       // скорость вращения  
+const COLS = 96;          // ширина цветка в символах  const canvas = document.getElementById("c");
 const ctx = canvas.getContext("2d");
-
-let W,H,D,S;
-let angle = 0;
-let tilt = 0.9;
-let start = null;
-let last = 0;
-let drag = null;
-let moved = 0;
-let paused = false;
-
-const clamp = x => Math.max(0,Math.min(1,x));
-const smooth = x => {
-  x = clamp(x);
-  return x*x*(3-2*x);
-};
-const mix = (a,b,k) => a+(b-a)*k;
-
-function resize(){
-  D = Math.min(devicePixelRatio || 1,2);
-  W = innerWidth;
-  H = innerHeight;
-  canvas.width = W*D;
-  canvas.height = H*D;
-  S = Math.min(W*0.88,H*0.67);
+const layer = document.createElement("canvas"), lx = layer.getContext("2d");
+const glow = document.createElement("canvas"), gx = glow.getContext("2d");
+let W, H, D, S, cw, ch;
+function resize() {
+D = Math.min(devicePixelRatio || 1, 2);
+W = innerWidth; H = innerHeight;
+canvas.width = layer.width = W * D;
+canvas.height = layer.height = H * D;
+glow.width = Math.ceil(W / 7); glow.height = Math.ceil(H / 7);
+S = Math.min(W * 0.92, H * 0.75);
+cw = S / COLS; ch = cw * 1.3;
 }
-addEventListener("resize",resize);
+addEventListener("resize", resize);
 resize();
 
-// Геометрия одного лепестка
-function petal(row,i,u,v,open){
-  const [n,len,spread,width] = ROWS[row];
-  const k = row/(ROWS.length-1);
+const clamp = x => Math.max(0, Math.min(1, x));
+const smooth = x => { x = clamp(x); return x * x * (3 - 2 * x); };
+const mix = (a, b, k) => a + (b - a) * k;
 
-  const o = smooth(open*1.5-(1-k)*0.7);
+// ряды лепестков: количество, длина, угол раскрытия, ширина
+const ROWS = [
+[3, 0.42, 0.10, 1.25], [3, 0.55, 0.22, 1.20], [4, 0.68, 0.36, 0.90],
+[5, 0.80, 0.56, 0.70], [5, 0.92, 0.84, 0.66], [5, 1.02, 1.18, 0.66]
+];
 
-  const az =
-    i/n*Math.PI*2 +
-    row*1.7 +
-    v*width*(1-0.3*u*u) +
-    (1-o)*u*0.7;
-
-  const th = mix(0.06+k*0.08,spread,o);
-  const L = len*mix(0.65,1,o);
-
-  const cup =
-    Math.sin(u*Math.PI) *
-    mix(0.32,0.12,o) *
-    (0.4+k);
-
-  let r = u*L*Math.sin(th)+cup*Math.cos(th);
-  let y = u*L*Math.cos(th)-cup*Math.sin(th);
-
-  // Волнистые края
-  y += Math.sin(v*7+i*3+row)*0.025*u*u;
-
-  return [
-    r*Math.cos(az),
-    y-0.12,
-    r*Math.sin(az)
-  ];
+// точка на лепестке
+function petal(row, i, p, u, v, open) {
+const [n, len, spread, width] = ROWS[row];
+const k = row / (ROWS.length - 1);
+u *= 1 - 0.24 * v * v * v * v;              // округлый край лепестка
+const o = smooth(open * 1.8 - (1 - k) * 0.8);   // внешние открываются первыми
+const az = i / n * Math.PI * 2 + row * 1.9 + v * width * (1 - 0.35 * u * u * u) + (1 - o) * u * 0.9;
+const th = mix(0.05 + k * 0.1, spread, o);       // отклонение от вертикали
+const L = len * mix(0.85, 1, o);
+const cup = Math.sin(u * Math.PI) * mix(0.34, 0.12, o) * (0.4 + k);
+let r = u * L * Math.sin(th) + cup * Math.cos(th) * 0.9;
+if (u > 0.92) r *= mix(0.6, 1, o);
+let y = u * L * Math.cos(th) - cup * Math.sin(th) * 0.7;
+y += (v * v * 0.10 + Math.sin(v * 7 + i * 3 + row) * 0.035) * u * u;  // волнистый край
+return [r * Math.cos(az), y - 0.3, r * Math.sin(az)];
 }
 
-// Поворот модели
-function rotate(p){
-  let [x,y,z] = p;
+let angle = 0, tilt = 0.9, start = null, last = 0, drag = null, moved = 0;
+canvas.addEventListener("pointerdown", e => { drag = [e.clientX, e.clientY]; moved = 0; });
+addEventListener("pointermove", e => {
+if (!drag) return;
+const dx = e.clientX - drag[0], dy = e.clientY - drag[1];
+moved += Math.abs(dx) + Math.abs(dy);
+angle += dx * 0.01;
+tilt = Math.max(0, Math.min(1.45, tilt + dy * 0.008));
+drag = [e.clientX, e.clientY];
+});
+addEventListener("pointerup", () => { if (drag && moved < 8) start = null; drag = null; });
+addEventListener("pointercancel", () => drag = null);
 
-  const ca = Math.cos(angle);
-  const sa = Math.sin(angle);
+function frame(now) {
+if (start === null) start = now;
+const t = (now - start) / 1000;
+const dt = Math.min(0.05, (now - last) / 1000); last = now;
+if (!drag) angle += dt * SPEED;
+const open = smooth((t - 0.8) / BLOOM_TIME);
 
-  const x1 = x*ca-z*sa;
-  const z1 = x*sa+z*ca;
+const ct = Math.cos(tilt), st = Math.sin(tilt);
+const ca = Math.cos(angle), sa = Math.sin(angle);
+const rot = ([x, y, z]) => {
+const x1 = x * ca - z * sa, z1 = x * sa + z * ca;
+return [x1, y * ct - z1 * st, y * st + z1 * ct];  // z больше = ближе
+};
+const cells = new Map();
+const scale = S * 0.5;
 
-  const ct = Math.cos(tilt);
-  const st = Math.sin(tilt);
+ROWS.forEach((R, row) => {
+for (let i = 0; i < R[0]; i++) {
+const du = 0.024, dv = 0.036;
+for (let u = 0.04; u <= 1; u += du) {
+for (let v = -1; v <= 1; v += dv) {
+const a = petal(row, i, 0, u, v, open);
+const P = rot(a);
+const col = Math.round(P[0] * scale / cw), line = Math.round(-P[1] * scale / ch);
+const key = col * 1000 + line;
+const old = cells.get(key);
+const edge = u > 0.92 || (Math.abs(v) > 0.93 && u > 0.35);
+const z = P[2] + (edge ? 0.045 : 0);      // края не теряются
+if (old && old.z >= z) continue;
+// нормаль для освещения
+const A = rot(petal(row, i, 0, u + 0.01, v, open));
+const B = rot(petal(row, i, 0, u, v + 0.01, open));
+const e = [A[0]-P[0], A[1]-P[1], A[2]-P[2]], f = [B[0]-P[0], B[1]-P[1], B[2]-P[2]];
+let nx = e[1]*f[2]-e[2]*f[1], ny = e[2]*f[0]-e[0]*f[2], nz = e[0]*f[1]-e[1]*f[0];
+const m = Math.hypot(nx, ny, nz) || 1;
+if (nz < 0) { nx = -nx; ny = -ny; nz = -nz; }
+const diff = Math.max(0, (-0.35 * nx + 0.65 * ny + 0.68 * nz) / m);
+const light = clamp(diff * 0.22 + smooth((u - 0.5) / 0.5) * 0.45);
+cells.set(key, { col, line, z, light, edge });
+}
+}
+}
+});
 
-  return [
-    x1,
-    y*ct-z1*st,
-    y*st+z1*ct
-  ];
+lx.setTransform(1, 0, 0, 1, 0, 0);
+lx.clearRect(0, 0, layer.width, layer.height);
+lx.setTransform(D, 0, 0, D, 0, 0);
+lx.textAlign = "center";
+lx.textBaseline = "middle";
+lx.font = "bold " + cw * 1.55 + "px 'Courier New', monospace";
+const cx = W / 2, cy = H / 2;
+
+for (const c of cells.values()) {
+const x = cx + c.col * cw, y = cy + c.line * ch;
+const L = c.edge ? Math.max(c.light, 0.9) : c.light;
+// мягкая подложка, чтобы читалась форма лепестка
+lx.fillStyle = hsl(332, 55%, ${2 + L * L * 30}%);
+lx.fillRect(x - cw / 2, y - ch / 2, cw + 0.5, ch + 0.5);
+const n = c.col + c.line * 4;
+let s = TEXT[((n % TEXT.length) + TEXT.length) % TEXT.length];
+if (c.light < 0.2 && !c.edge) s = "·:-~"[Math.abs(n) % 4];
+lx.fillStyle = hsl(332, ${75 - L * 25}%, ${24 + L * 72}%);
+lx.fillText(s, x, y);
 }
 
-// Сборка точек букета
-function build(now,elapsed){
-  const points = [];
-
-  FLOWERS.forEach((f,index)=>{
-    const [fx,fy,fz,size] = f;
-
-    // Каждая роза раскрывается со своей задержкой
-    const delay = index*0.32;
-    const open = smooth(
-      (elapsed-delay-0.8)/BLOOM_TIME
-    );
-
-    const flowerSize = size*0.85;
-
-    // Лепестки
-    ROWS.forEach((rowData,row)=>{
-      const count = rowData[0];
-
-      for(let i=0;i<count;i++){
-        for(let u=0.08;u<=1;u+=0.10){
-          for(let v=-1;v<=1;v+=0.22){
-
-            const p = petal(row,i,u,v,open);
-
-            const local = [
-              fx+p[0]*flowerSize,
-              fy+p[1]*flowerSize,
-              fz+p[2]*flowerSize
-            ];
-
-            const P = rotate(local);
-
-            const depth = P[2];
-
-            // Цвет от зелёного к розовому
-            const green = [155,190,105];
-            const pink = [242,135,165];
-
-            const transition = smooth(open*1.15);
-            const edge = Math.abs(v)>0.85;
-
-            let color = green.map((c,j)=>
-              mix(c,pink[j],transition)
-            );
-
-            const light =
-              0.65+
-              0.35*Math.max(0,Math.sin(u*Math.PI));
-
-            color = color.map(c=>c*light);
-
-            // Чашелистики остаются зелёными
-            if(u<0.24) color = [100,145,65];
-
-            points.push({
-              p:P,
-              color,
-              edge,
-              flower:index,
-              u,v,i,row
-            });
-          }
-        }
-      }
-    });
-
-    // Стебель
-    for(let t=0;t<1;t+=0.045){
-      const p = rotate([
-        fx*(0.25+t*0.75),
-        fy+0.65*size*(1-t),
-        fz
-      ]);
-
-      points.push({
-        p,
-        color:[52,105,49],
-        edge:false,
-        stem:true,
-        flower:index
-      });
-    }
-
-    // Листья
-    for(let side of [-1,1]){
-      for(let t=0;t<1;t+=0.08){
-        const p = rotate([
-          fx+side*t*0.20*size,
-          fy+0.35*size-t*0.12,
-          fz+0.04
-        ]);
-
-        points.push({
-          p,
-          color:[55,115,48],
-          edge:false,
-          stem:true,
-          flower:index
-        });
-      }
-    }
-  });
-
-  return points;
-}
-
-// Основная анимация
-function frame(now){
-  if(!start) start = now;
-
-  const elapsed = (now-start)/1000;
-  const dt = Math.min(0.05,(now-last)/1000);
-  last = now;
-
-  if(!drag && !paused){
-    angle += dt*SPEED;
-  }
-
-  const points = build(now,elapsed);
-
-  // Сначала дальние точки
-  points.sort((a,b)=>a.p[2]-b.p[2]);
-
-  ctx.setTransform(D,0,0,D,0,0);
-  ctx.fillStyle="#000";
-  ctx.fillRect(0,0,W,H);
-
-  const scale = S*0.68;
-  const cx = W/2;
-  const cy = H*0.53;
-
-  ctx.textAlign="center";
-  ctx.textBaseline="middle";
-
-  const cell = Math.max(5,scale/95);
-  ctx.font=`bold ${cell*1.45}px Courier New`;
-
-  // Рисование символов
-  points.forEach((point,index)=>{
-    const p = point.p;
-
-    const perspective = 1/(1-p[2]*0.12);
-
-    const x = cx+p[0]*scale*perspective;
-    const y = cy-p[1]*scale*perspective;
-
-    if(x<-20 || x>W+20 || y<-20 || y>H+20)
-      return;
-
-    let char;
-
-    if(point.stem){
-      char = ".:;".charAt(index%3);
-    } else {
-      const n =
-        Math.round(x/cell)+
-        Math.round(y/cell)*7;
-
-      char = TEXT[
-        ((n%TEXT.length)+TEXT.length)%TEXT.length
-      ];
-
-      if(point.u<0.3)
-        char = "·".charAt(0);
-    }
-
-    const [r,g,b] = point.color;
-
-    ctx.fillStyle=`rgb(${r|0},${g|0},${b|0})`;
-
-    ctx.globalAlpha=point.stem?0.75:0.95;
-
-    ctx.fillText(char,x,y);
-  });
-
-  ctx.globalAlpha=1;
-
-  requestAnimationFrame(frame);
-}
-
+// свечение: уменьшаем слой и накладываем размытым
+gx.clearRect(0, 0, glow.width, glow.height);
+gx.drawImage(layer, 0, 0, glow.width, glow.height);
+ctx.globalCompositeOperation = "source-over";
+ctx.fillStyle = "#000";
+ctx.fillRect(0, 0, canvas.width, canvas.height);
+ctx.drawImage(layer, 0, 0);
+ctx.globalCompositeOperation = "lighter";
+ctx.imageSmoothingQuality = "high";
+ctx.globalAlpha = 0.6;
+ctx.drawImage(glow, 0, 0, canvas.width, canvas.height);
+ctx.globalAlpha = 1;
 requestAnimationFrame(frame);
-
-// Управление пальцами и мышью
-canvas.addEventListener("pointerdown",e=>{
-  drag=[e.clientX,e.clientY];
-  moved=0;
-  canvas.setPointerCapture(e.pointerId);
-});
-
-canvas.addEventListener("pointermove",e=>{
-  if(!drag)return;
-
-  const dx=e.clientX-drag[0];
-  const dy=e.clientY-drag[1];
-
-  moved+=Math.abs(dx)+Math.abs(dy);
-
-  angle+=dx*0.009;
-  tilt=clamp(tilt+dy*0.006)*1.45;
-
-  drag=[e.clientX,e.clientY];
-});
-
-canvas.addEventListener("pointerup",()=>{
-  if(drag && moved<8){
-    start=null;
-  }
-  drag=null;
-});
-
-canvas.addEventListener("pointercancel",()=>{
-  drag=null;
-});
+}
+requestAnimationFrame(frame);
 </script>
-</body>
-</html>
+
+</body>  
+</html>  
+ есть такой код, для одного цветка. Надо в таком же стиле сделать цветы которые я скинул, но еще сделать в анимации так чтобы они раскрывались.
